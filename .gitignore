@@ -1,0 +1,9 @@
+external/
+logs/
+outputs/
+*.onnx
+*.pt
+media/*.mp4
+.venv/
+__pycache__/
+media/*.log
