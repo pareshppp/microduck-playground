@@ -159,6 +159,7 @@ Pick one or two:
 - A **new behavior**: a backwards scoot, a bow, or head-tracking while walking. Change the commands and rewards and keep the 61→14 contract, so the policy stays deployable. Community examples are on HF (`RemiFabre/microduck-flamingo-cycle` and others).
 - A **new terrain or curriculum**: steeper slopes, stepping stones.
 - **Nav upgrade**: a goal-conditioned nav policy, or distilling the asymmetric critic's information into a recurrent student.
+- A **language layer**, the System-2/System-1 split: an LLM or VLM runs on the **laptop** at about 1 Hz and turns instructions like "walk to the wall, then turn around" into velocity commands, or into a choice of skill, for the frozen Phase 6 nav policy or Phase 4 walker. The robot-side 61→14 policy stays the same. Expose the commands as a small set of tools (`set_velocity`, `stop`, `turn(deg)`, `switch_policy(name)`) and feed the model a text summary of state (heading, ToF minimum distance, fall flag). Try it in sim first, by driving `play` through the same command interface `nav_pad.py` uses. Measure instruction success rate and command latency. Why no VLA: a VLA can't run on the robot at 50 Hz, Microduck has no camera, and there's no teleop data to train one. Keep the large model off-board and slow, and keep the RL policies on-board and fast.
 - **Submit to Microduck Arena** (HF Space `pollen-robotics/microduck-arena`; limits: 61 obs, 14 actions, ≤64 MiB ONNX). Read their `train-a-policy.md` first.
 
 **Done when:** a short write-up and video exist and the policy is published to the HF Hub.
