@@ -4,7 +4,25 @@ Sources:
 - [Train in Simulation, Deploy on a Real Robot: Microduck with Isaac Lab 3.0](https://huggingface.co/blog/nvidia/microduck-isaac-lab-sim-to-real) (the "walking blog" below)
 - [Microduck Obstacle Avoidance](https://huggingface.co/blog/nvidia/microduck-obstacle-avoidance) (the "nav blog" below)
 
-**Guiding principle:** simulation first. Every phase ends with something you ran, measured, and wrote down. Real hardware is Phase 8 and optional.
+**Guiding principle:** simulation first. Every phase ends with something you ran, measured, and wrote down. Real hardware is an optional parallel track (see **Hardware track** near the end).
+
+## Status (updated 2026-12-06)
+
+| Phase | Status | Evidence / next step |
+|---|---|---|
+| 0. Compute budget | ✅ Done (2026-12-05) | Local machine and Runpod findings in `NOTES.md`; `.wslconfig` raised to 20 GB / 16 GB swap; network volume DC chosen (EUR-IS-1), creation deferred to Phase 4 |
+| 1. Setup and first look | ✅ Done (2026-12-05) | IsaacLab pinned at `d2624ff83`; `media/phase1_pretrained_rough_backlash_follow.mp4`; `scripts/play_follow.py` |
+| 2. Task anatomy | ⏭️ Next | `docs/task-anatomy.md` not started |
+| 3. Small local training | ⬜ Not started | `experiments/log.md` has no runs |
+| 4. Cloud full-scale walker | ⬜ Not started | Top up Runpod balance ($14.75) before step 3 |
+| 5. Sim-to-real readiness | ⬜ Not started | |
+| 6. Obstacle avoidance | ⬜ Not started | |
+| 7. New duck skills | ⬜ Not started | |
+| 8. Language layer | ⬜ Not started | |
+| 9. Beak loco-manipulation | ⬜ Not started | |
+| 10. Humanoids (stretch) | ⬜ Not started | |
+| 11. Other directions | — Ideas only | |
+| Hardware track | ⬜ No robot yet | |
 
 ---
 
@@ -153,35 +171,132 @@ uv run isaaclab train --rl_library rsl_rl --task IsaacContrib-Velocity-Flat-Micr
 
 ---
 
-## Phase 7 — Capstone: make it yours (local + Runpod, open-ended)
+## Phase 7 — Make it yours: new duck skills (local + Runpod, open-ended)
 
 Pick one or two:
 - A **new behavior**: a backwards scoot, a bow, or head-tracking while walking. Change the commands and rewards and keep the 61→14 contract, so the policy stays deployable. Community examples are on HF (`RemiFabre/microduck-flamingo-cycle` and others).
 - A **new terrain or curriculum**: steeper slopes, stepping stones.
 - **Nav upgrade**: a goal-conditioned nav policy, or distilling the asymmetric critic's information into a recurrent student.
-- A **language layer**, the System-2/System-1 split: an LLM or VLM runs on the **laptop** at about 1 Hz and turns instructions like "walk to the wall, then turn around" into velocity commands, or into a choice of skill, for the frozen Phase 6 nav policy or Phase 4 walker. The robot-side 61→14 policy stays the same. Expose the commands as a small set of tools (`set_velocity`, `stop`, `turn(deg)`, `switch_policy(name)`) and feed the model a text summary of state (heading, ToF minimum distance, fall flag). Try it in sim first, by driving `play` through the same command interface `nav_pad.py` uses. Measure instruction success rate and command latency. Why no VLA: a VLA can't run on the robot at 50 Hz, Microduck has no camera, and there's no teleop data to train one. Keep the large model off-board and slow, and keep the RL policies on-board and fast.
 - **Submit to Microduck Arena** (HF Space `pollen-robotics/microduck-arena`; limits: 61 obs, 14 actions, ≤64 MiB ONNX). Read their `train-a-policy.md` first.
 
 **Done when:** a short write-up and video exist and the policy is published to the HF Hub.
 
 ---
 
-## Phase 8 — (Optional) Real-world deployment
+## Phase 8 — Language layer: System 2 on top of the RL policies (local, ~1 week)
 
-Only start this once Phase 5's robustness report looks healthy. It needs a Microduck from Pollen Robotics.
+**Goal:** an LLM or VLM on the **laptop** turns plain-language instructions into commands for the frozen RL policies. The robot-side 61→14 policy stays the same.
 
-1. Read the Pollen Microduck cheatsheet (`pollen-robotics/microduck/docs/robot/cheatsheet.md`): `robotd`, `robotctl`, gamepad controls, `impact_guard`, pickup detection.
-2. Run a stock policy first (`sudo robotctl policy update`) to get a hardware baseline.
-3. Deploy your walker **with the robot on its stand**:
-   ```bash
-   scp exported/policy.onnx microduck@ROBOT_HOST:/home/microduck/my_walking.onnx
-   ssh microduck@ROBOT_HOST
-   sudo robotctl policy load walk /home/microduck/my_walking.onnx
-   robotctl monitor          # watch the control-loop Hz and health
-   sudo robotctl policy reset walk   # revert
-   ```
-4. Navigation: `scripts/deploy/microduck_tof_nav/nav_pad.py` runs on the **laptop** and sends commands to the walker. Run `--dry-run --seconds 30` first, then supervised runs with the 0.15 m/s cap.
-5. Log every run: policy hash, `impact_guard` setting, surface, and the outcome. Compare against your sim robustness report and close the loop by feeding the gaps back into DR (Phase 5).
+**Concepts:** the System-2/System-1 split. The large model runs off-board and slow (about 1 Hz) and decides *what* to do. The RL policies run on-board and fast (50 Hz) and decide *how* to move. The interface between them is the hand-designed command space: velocity, head and body commands, or a choice of skill.
+
+Why no VLA as the controller: a VLA can't run on the robot's RK3566 at 50 Hz, and there's no teleop data to train one. The robot does have a wide-angle front camera, so a VLM on the laptop can use streamed camera frames as part of its input.
+
+**Do:**
+1. Expose the commands as a small set of tools: `set_velocity`, `stop`, `turn(deg)`, `switch_policy(name)`.
+2. Feed the model a text summary of state each step: heading, ToF minimum distance, fall flag.
+3. Drive `play` (Phase 4 walker or Phase 6 nav policy) through the same command interface `nav_pad.py` uses, with instructions like "walk to the wall, then turn around".
+4. *(Optional)* Add simulated camera frames and swap the LLM for a VLM.
+
+**Done when:** a set of 10–20 test instructions has a measured success rate and command latency, with a video of the duck following a multi-step instruction.
+
+---
+
+## Phase 9 — MicroDuck beak loco-manipulation (sim first, local, open-ended)
+
+**Goal:** learn how manipulation couples with balance, using the robot's real beak, camera and ToF. Everything here maps to hardware that exists, so it can later run on a real Microduck (Hardware track H3).
+
+**Concepts:** three levels of coupling.
+- **Level 0, decoupled:** walk, stop, manipulate.
+- **Level 1, whole-body controller (WBC):** one RL policy takes base velocity **plus** manipulator targets and balances while tracking both. This is the main pattern in current humanoid research (OmniH2O, HOVER, ExBody).
+- **Level 2, end-to-end whole-body VLA:** a research frontier, limited by data. It still usually keeps an RL balance layer underneath.
+
+Rule of thumb: put the hand-designed interface where the physics forces a fast loop, and learn end-to-end above it. Adding a manipulator widens the interface (velocity → velocity + manipulator targets); it doesn't remove it.
+
+**The duck already has a Level 1 interface.** The beak is a 1-DoF gripper at the end of the 4-DoF neck and head chain. The walker takes a 4-value head command and a 6-value body command, so it's already a tiny WBC with the head as the manipulator. The real robot has a 15th motor, the mouth servo, which the sim doesn't model (see the docstring in `isaaclab_assets/robots/microduck.py`). Grasping is an advertised feature, but no payload figure is confirmed, so plan for light objects.
+
+**Steps:**
+1. **Model the beak.** Add the mouth joint and actuator to the asset, and give the jaw a soft contact or friction model good enough to hold small light objects. Retrain the walker with the mouth joint present and its action held fixed. Check that tracking doesn't get worse.
+2. **Make the walker carry things (Level 1).** Randomize an extra mass at the beak during walker training, so the policy learns to balance with a load in its mouth while tracking head and body commands. Sweep payload mass and head pose and measure tracking error and fall rate. The 61→14 contract stays intact if the mouth is driven by a separate controller, so this walker can still go to the Arena.
+3. **Pick, carry, place.** Train or script a policy on top that outputs base velocity, head pose and mouth open/close. Task: walk to a small object, bow, pick it up, carry it, drop it in a target zone. Start Level 0 (stop before bowing), then try picking without fully stopping. Measure pick success, drops while walking, and falls during the bow.
+4. **Perception with the real sensors.** Model the wide-angle RGB front camera and the 8×8 ToF (the camera isn't a depth sensor; the ToF is the only depth source). Check where the camera is mounted before modelling it. If it's on the head, note the coupling: the beak and the camera move together, so looking and grasping compete.
+5. *(Optional)* **VLM on top.** Extend the Phase 8 language layer: a VLM on the laptop gets streamed camera frames and issues "go to the red block, pick it up" as velocity, head and mouth commands.
+
+**Done when:** `docs/duck-loco-manip.md` has the payload sweep, the pick-and-place metrics and the perception notes, with a video of the duck picking up and carrying an object.
+
+---
+
+## Phase 10 — (Stretch) Humanoids with whole-body control, sim only (local + Runpod, open-ended)
+
+**Goal:** take the Phase 9 ideas to full-size humanoids with arms, and learn the real-scale stack: an RL whole-body controller at the bottom, a manipulation policy in the middle, a planner on top. No hardware needed.
+
+**What arms add over the beak:** manipulation without moving the camera, reach without bowing (table height), two arms working together, and a wider WBC interface (velocity plus per-arm or end-effector targets). That's why arms are studied here on a real robot model instead of being bolted onto the duck.
+
+**Registered at the pinned commit `d2624ff83`:**
+- Locomotion: `Isaac-Velocity-{Flat,Rough}-{G1,H1,H2}`, `Isaac-Velocity-Rough-G1-29DoF`, `IsaacContrib-Velocity-{Flat,Rough}-Digit`, `IsaacContrib-Velocity-Rough-Asimov1`, `Isaac-Velocity-*-Cassie`. Disney's closed-loop DR Legs biped is under `contrib/dr_legs`.
+- Whole-body and loco-manipulation: `Isaac-Motion-Tracking-G1`, `IsaacContrib-Tracking-LocoManip-Digit`, `IsaacContrib-PickPlace-Locomanipulation-G1-Abs`, `IsaacContrib-Humanoid-AMP-{Walk,Run,Dance}-Direct`.
+- Arm-only, a bridge to SO-101 work: the `contrib/stack/config/so101` cube-stack tasks.
+
+**Steps:**
+1. Train G1 flat locomotion locally (1024–2048 envs). Compare its config with MicroDuck's: rewards, DR, observations. What changes with scale?
+2. Train `Isaac-Motion-Tracking-G1` on Runpod and read how it conditions on reference motion. This is the WBC interface in practice. Compare it with the duck's head and body command interface from Phase 9.
+3. Read and run `IsaacContrib-PickPlace-Locomanipulation-G1-Abs`. Write down which layer is RL, which is IK or scripted, and what the interface between them is.
+4. Probe the WBC: command arm motions (fast swings, reaching far forward, carrying a mass) while walking, and measure tracking error and fall rate. Compare with the duck's payload sweep from Phase 9.
+5. *(Stretch)* Drive the G1 WBC from the Phase 8 language layer.
+
+**Hardware, if ever:** LeRobot Humanoid (open, ~$2,500 in parts, legs only so far, trains in MJLab) or HopeJR. Check their status before planning around either.
+
+**Done when:** `docs/loco-manip.md` compares the duck stack and the G1 stack (layers, rates, interfaces, what's learned vs hand-designed), with a video of the G1 WBC tracking arm targets while walking.
+
+---
+
+## Phase 11 — (Optional) Other directions (ideas, not scheduled)
+
+### Drones and aerial manipulation
+**Idea:** the drone flight controller is the drone's System 1, the same stabilizing role as the duck walker or WBC. It's a fast on-board loop under a small command interface (attitude, velocity or position setpoints).
+
+**What's different, and worth learning:**
+- **Rates:** rate and attitude loops run at 1–8 kHz, against the walker's 50 Hz.
+- **Classical vs. learned:** flight controllers are mostly classical (cascaded PID, MPC) because quadrotor dynamics are simple and well modeled. Legs need RL because contacts and backlash are hard to model. Even RL racing drones (Swift, 2023) output body rates and thrust to a conventional low-level controller, so RL moves up a level and doesn't replace it.
+- **Arm or gripper on a drone:** moving the arm shifts the centre of mass and creates reaction torques. Options: treat the arm as a disturbance the flight controller rejects, or run a whole-body MPC over drone plus arm (the counterpart of the Level 1 WBC).
+- **Contact:** a drone can't brace against the ground, so every push has to be countered with thrust. Hence "perch, then manipulate" (the counterpart of Level 0). Payload limits push toward simple grippers, like the duck's beak.
+
+**Starting points in the pinned IsaacLab:** the `quadcopter` asset and `IsaacContrib-Navigation-3DObstacles-ARL-Robot-1` (`contrib/drone_arl`).
+
+**Possible exercises:**
+1. Train the ARL drone nav task and compare its observations and actions with MicroDuck nav (Phase 6): what's the low-level interface in each?
+2. Write a simple cascaded PID attitude controller for the quadcopter, then train RL to output body rates on top of it. Compare with RL straight to motor thrusts.
+3. *(Stretch)* Attach a light 2-DoF arm to the quadcopter, measure the disturbance on hover, and add compensation.
+
+### Quadrupeds (weekend side quest)
+Train `Isaac-Velocity-Rough-UnitreeGo2` once to feel how much more forgiving four legs are than two. Compare its reward and DR config with MicroDuck's. Quadruped locomotion is close to solved, and no quadruped-with-arm task is registered, so loco-manipulation there means authoring your own environment.
+
+---
+
+## Hardware track — (Optional) Real Microduck
+
+Runs alongside the sim phases, not after them. Each checkpoint has a sim prerequisite. It needs a Microduck from Pollen Robotics (shipping planned before Christmas 2026).
+
+**Before any checkpoint:** read the Pollen Microduck cheatsheet (`pollen-robotics/microduck/docs/robot/cheatsheet.md`): `robotd`, `robotctl`, gamepad controls, `impact_guard`, pickup detection. Log every run: policy hash, `impact_guard` setting, surface, and the outcome.
+
+### H0 — Unboxing baseline (any time the robot arrives)
+Run the stock policy (`sudo robotctl policy update`) and record a hardware baseline: control-loop Hz in `robotctl monitor`, a walking video, and how it handles a few surfaces. No sim prerequisite.
+
+### H1 — Your walker (after Phase 5)
+Only once Phase 5's robustness report looks healthy. Deploy your walker **with the robot on its stand** first:
+```bash
+scp exported/policy.onnx microduck@ROBOT_HOST:/home/microduck/my_walking.onnx
+ssh microduck@ROBOT_HOST
+sudo robotctl policy load walk /home/microduck/my_walking.onnx
+robotctl monitor          # watch the control-loop Hz and health
+sudo robotctl policy reset walk   # revert
+```
+Compare against your sim robustness report and close the loop by feeding the gaps back into DR (Phase 5).
+
+### H2 — Navigation (after Phase 6)
+`scripts/deploy/microduck_tof_nav/nav_pad.py` runs on the **laptop** and sends commands to the walker. Run `--dry-run --seconds 30` first, then supervised runs with the 0.15 m/s cap. Compare success and collision rates with the Phase 6 sim table. The Phase 8 language layer can drive this same interface.
+
+### H3 — Beak (after Phase 9)
+Pick and carry light objects on the real robot. Compare pick success, drops while walking and falls during the bow with the Phase 9 sim metrics. Find out the real beak payload and feed it back into the Phase 9 payload randomization.
 
 ---
 
