@@ -12,7 +12,7 @@ Sources:
 |---|---|---|
 | 0. Compute budget | ✅ Done (2026-12-05) | Local machine and Runpod findings in `NOTES.md`; `.wslconfig` raised to 20 GB / 16 GB swap; network volume DC chosen (EUR-IS-1), creation deferred to Phase 4 |
 | 1. Setup and first look | ✅ Done (2026-12-05) | IsaacLab pinned at `d2624ff83`; `media/phase1_pretrained_rough_backlash_follow.mp4`; `scripts/play_follow.py` |
-| 2. Task anatomy | ⏭️ Next | `docs/task-anatomy.md` not started |
+| 2. Task anatomy | ⏭️ Next | `docs/task-anatomy.md`, `docs/anatomy.json` and the explorer not started |
 | 3. Small local training | ⬜ Not started | `experiments/log.md` has no runs |
 | 4. Cloud full-scale walker | ⬜ Not started | Top up Runpod balance ($14.75) before step 3 |
 | 5. Sim-to-real readiness | ⬜ Not started | |
@@ -73,20 +73,33 @@ uv run isaaclab list_envs --keyword MicroDuck --show_presets
 
 ---
 
-## Phase 2 — Anatomy of the walking task (local, ~2–3 evenings)
+## Phase 2 — Anatomy of the walking task (local, ~3–4 evenings)
 
 **Goal:** be able to explain every observation, action, reward and termination without looking at the code.
 
 **Read:** `source/isaaclab_tasks/isaaclab_tasks/contrib/microduck/{flat_env_cfg.py, rough_env_cfg.py, agents/rsl_rl_ppo_cfg.py}` and `isaaclab_assets/robots/microduck*`.
 
-**Exercises (write small scripts in `scripts/`):**
-1. **Obs inspector:** step the env with zero actions and print each observation term with its slice. Check that the actor sees **61** values (IMU 6 + joint pos 14 + joint vel 14 + last action 14 + velocity command 3 + head command 4 + body command 6) and the critic sees **76**.
-2. **Timing check:** confirm `sim.dt=0.005 × decimation=4` gives a **50 Hz** policy rate, and work out what that means for the 20 s episode.
-3. **Reward map:** make a table of each reward term's weight and what behavior it shapes (velocity tracking +4, air_time +3, foot_clearance −2, and so on). Mark which terms have curricula.
-4. **DR map:** list every randomization (friction 0.7–1.3, encoder bias, mass/COM, BAM friction/armature, pushes, the misaligned and lagged IMU). Next to each, write the real-world effect it stands in for.
-5. **Backlash:** read the BAM servo model docs and explain in your own words why the joint position observation reads servo angle plus play.
+**Approach:** each exercise produces data and a view in a small **anatomy explorer** local webapp (in `tools/anatomy-explorer/`, served from your machine), and you write a note on each entry as you go. The notes are the real test: if you can't write one, you don't understand that piece yet. Every value comes from the real config through `docs/anatomy.json`, never typed by hand, so the explorer can't drift from the code. Scripts go in `scripts/`.
 
-**Done when:** `docs/task-anatomy.md` exists with the tables above.
+**Steps:**
+1. **Config dump and observations.** Write the obs inspector: step the env with zero actions and print each observation term with its slice. Check that the actor sees **61** values (IMU 6 + joint pos 14 + joint vel 14 + last action 14 + velocity command 3 + head command 4 + body command 6) and the critic sees **76**. In the same pass, dump the **whole** resolved config to `docs/anatomy.json`. Make the dump script take `--task`, so it also works on the Rough, nav and G1 tasks later (Phases 6, 7 and 10 reuse it). The dump covers: obs terms with slices, noise and scale; reward terms and weights; curricula; DR events and ranges. Settle the JSON format now, so later steps only add views.
+   → *Explorer:* bare app plus the **observation map**: the 61 actor and 76 critic values as labelled slices; click one to see its term, noise and scale, and which values only the critic gets.
+2. **Timing.** Confirm `sim.dt=0.005 × decimation=4` gives a **50 Hz** policy rate, and work out what that means for the 20 s episode.
+   → *Explorer:* a header with policy rate, episode length and steps per episode.
+3. **Rewards.** Go through each reward term's weight and what behavior it shapes (velocity tracking +4, air_time +3, foot_clearance −2, and so on), and which terms have curricula.
+   → *Explorer:* sortable **reward table**, then the **curriculum timeline**: an iteration slider showing which weights are active when. It shows why a 1500-iteration Phase 3 run never reaches the late stages (500–7000).
+4. **Domain randomization.** List every randomization (friction 0.7–1.3, encoder bias, mass/COM, BAM friction/armature, pushes, the misaligned and lagged IMU) and the real-world effect each stands in for.
+   → *Explorer:* grouped **DR table**, plus DR ranges on the curriculum timeline.
+5. **Backlash.** Read the BAM servo model docs and explain in your own words why the joint position observation reads servo angle plus play.
+   → *Explorer:* no new view; add the explanation to the joint-position slices in the observation map.
+6. *(Optional)* **Live observation trace.** Record a short rollout and plot the 61 values over time next to the sim video (a push showing up in the IMU, backlash in the joint positions).
+7. **Write-up.** Generate `docs/task-anatomy.md` from `docs/anatomy.json` and your notes, so the doc and the explorer can't disagree.
+
+Skip reward-weight sliders that "predict" the resulting gait. The real answer needs a training run, which is Phase 3's job.
+
+The explorer grows in later phases (5, 6, 8, 10) as one local app with reusable views. Add each view when its phase arrives, not ahead of time, and keep the same rule: every view reads files that scripts produce.
+
+**Done when:** `docs/task-anatomy.md` exists with the observation, timing, reward, curriculum and DR tables, and the explorer runs locally and reads everything from `docs/anatomy.json`.
 
 ---
 
@@ -144,6 +157,8 @@ uv run isaaclab train --rl_library rsl_rl --task IsaacContrib-Velocity-Flat-Micr
 3. **Latency injection:** add 1–3 control steps of delay in that loop and see where the policy fails. This tells you how much margin you have.
 4. *(Stretch)* Sim-to-sim: load the Microduck MJCF from `pollen-robotics/microduck_rl` into plain MuJoCo and run your ONNX policy there. A second physics engine is a good robustness test.
 
+**Explorer view: sweep heatmaps.** Fall rate and tracking error over 2D DR grids (friction × push strength, IMU lag × backlash), read from sweep result files. Phase 9's payload × head-pose sweep reuses it.
+
 **Done when:** `docs/robustness-report.md` lists the failure modes, with numbers.
 
 ---
@@ -166,6 +181,8 @@ uv run isaaclab train --rl_library rsl_rl --task IsaacContrib-Velocity-Flat-Micr
    ```
    (The blog's full run uses 16384 envs × 1500 iterations.) The walker checkpoint must match the one you deploy. Try plugging in **your own** Phase 4 walker as an exercise.
 6. **Ablations:** turn off ToF noise and dropouts, then turn off the clearance-gated "go around" reward. Measure the collision and arrival rates with your eval harness, extended to navigation.
+
+**Explorer view: episode replay.** A top-down path, the 8×8 ToF grid, and commanded vs actual velocity on one time scrubber, read from recorded episodes. Use it to answer "why did it hit that wall". Phases 7 and 9 reuse it.
 
 **Done when:** you have a play video of the duck threading obstacles and a table of success, collision and timeout rates, for the baseline and for each ablation.
 
@@ -196,6 +213,8 @@ Why no VLA as the controller: a VLA can't run on the robot's RK3566 at 50 Hz, an
 2. Feed the model a text summary of state each step: heading, ToF minimum distance, fall flag.
 3. Drive `play` (Phase 4 walker or Phase 6 nav policy) through the same command interface `nav_pad.py` uses, with instructions like "walk to the wall, then turn around".
 4. *(Optional)* Add simulated camera frames and swap the LLM for a VLM.
+
+**Explorer view: instruction trace.** For each test instruction: instruction → tool calls → state summary → outcome, with per-step latency, read from trace logs of the eval set.
 
 **Done when:** a set of 10–20 test instructions has a measured success rate and command latency, with a video of the duck following a multi-step instruction.
 
@@ -244,6 +263,8 @@ Rule of thumb: put the hand-designed interface where the physics forces a fast l
 5. *(Stretch)* Drive the G1 WBC from the Phase 8 language layer.
 
 **Hardware, if ever:** LeRobot Humanoid (open, ~$2,500 in parts, legs only so far, trains in MJLab) or HopeJR. Check their status before planning around either.
+
+**Explorer view: anatomy diff.** Run the Phase 2 dump with `--task` on G1 and show it side by side with MicroDuck (observations, rewards, DR, rates). This is step 1's comparison, nearly free.
 
 **Done when:** `docs/loco-manip.md` compares the duck stack and the G1 stack (layers, rates, interfaces, what's learned vs hand-designed), with a video of the G1 WBC tracking arm targets while walking.
 
@@ -306,6 +327,7 @@ microduck-playground/
   PLAN.md  NOTES.md (pinned commits, env quirks)
   external/IsaacLab/         # git clone (main) + worktree for exp/microduck
   scripts/                   # obs inspector, eval harness, onnx loop, tof viz
+  tools/anatomy-explorer/    # local webapp reading docs/anatomy.json (Phase 2)
   cloud/                     # Dockerfile, runpod startup script, sync helpers
   experiments/log.md         # one row per run
   docs/                      # task-anatomy, robustness-report, nav-results
